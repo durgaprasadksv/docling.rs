@@ -795,6 +795,9 @@ mod engine {
                         if !ok {
                             return;
                         }
+                        // MathCAT's preferences live on this thread with the
+                        // engine, so an embedder's can only be set here.
+                        apply_prefs();
                         for job in rx {
                             let _ = job.reply.send(speak_on_this_thread(job.mathml));
                         }
@@ -803,6 +806,31 @@ mod engine {
                 ready_rx.recv().ok().filter(|&ok| ok).map(|_| tx)
             })
             .as_ref()
+    }
+
+    /// MathCAT preferences from `DOCLING_RS_MATHCAT_PREFS`, as
+    /// `Name=value` pairs separated by `;` (e.g.
+    /// `CapitalLetters_UseWord=false`). Preferences outside its prefs file —
+    /// the API ones like `CapitalLetters_UseWord` — can only be set this way.
+    /// A pair MathCAT refuses is logged and skipped.
+    fn apply_prefs() {
+        let Some(prefs) = crate::env::nonempty("DOCLING_RS_MATHCAT_PREFS") else {
+            return;
+        };
+        for pair in prefs.split(';') {
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            let (name, value) = (name.trim(), value.trim());
+            if name.is_empty() {
+                continue;
+            }
+            if let Err(e) =
+                libmathcat::interface::set_preference(name.to_string(), value.to_string())
+            {
+                crate::debug_log!("speech: MathCAT preference {name}={value}: {e}");
+            }
+        }
     }
 
     /// `.models/mathcat/`, resolved CWD-relative then against
